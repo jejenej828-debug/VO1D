@@ -1,5 +1,7 @@
 # language: Python, file: bot.py
-import os, time, asyncio
+import os
+import time
+import asyncio
 from telethon import TelegramClient, events, Button
 
 API_ID = int(os.environ.get("API_ID", "0"))
@@ -27,7 +29,7 @@ bot = TelegramClient("vo1d_bot", API_ID, API_HASH).start(bot_token=BOT_TOKEN)
 
 WELCOME = "**VO1D** — access protocol\n\n"
 WELCOME += f"**Тарифы (оплата звёздами → @{VOID_ROOT}):**\n• 1 месяц — 200 ⭐\n• 6 месяцев — 500 ⭐\n• 1 год — 1200 ⭐\n\n"
-WELCOME += "Команды:\n/start — меню\n/buy — выбрать тариф\n/my — мой код и срок\n/admin — админка"
+WELCOME += "Команды:\n/start — меню\n/buy — выбрать тариф\n/admin — админка"
 
 def admin_only(fn):
     async def wrapper(e):
@@ -52,7 +54,7 @@ async def buy_handler(e):
 @bot.on(events.CallbackQuery(pattern=b"plan:(.+)"))
 async def plan_callback(e):
     plan_str = e.pattern_match.group(1).decode()
-    name, stars = PRICES[plan_str]
+    name, stars = PRICES.get(plan_str, ("Тариф", 0))
     text = f"**Тариф:** {name}\n**Цена:** {stars} ⭐\n\nОтправь {stars} звёзд на @{VOID_ROOT} и напиши /paid."
     await e.edit(text)
 
@@ -61,17 +63,13 @@ async def paid_handler(e):
     await bot.send_message(ADMIN_ID, f"**Заявка на оплату**\nuser_id: {e.sender_id}")
     await e.reply("Заявка отправлена админу. Жди код.")
 
-@bot.on(events.NewMessage(pattern=r"/my"))
-async def my_handler(e):
-    await e.reply("Коды выдаются админом.")
-
 @bot.on(events.NewMessage(pattern=r"/admin"))
 @admin_only
 async def admin_handler(e):
     text = "**Админ-команды:**\n/code — выдать все 100 кодов\n/give <user_id> — отправить код юзеру"
     await e.reply(text)
 
-@bot.on(events.NewMessage(pattern=r"/code"))
+@bot.on(events.NewMessage(pattern=r"^/code$"))
 @admin_only
 async def code_handler(e):
     await e.reply("**Твои 100 кодов:**")
@@ -81,7 +79,7 @@ async def code_handler(e):
         if len(chunk) > 3000:
             await e.reply("```\n" + chunk + "```", parse_mode="md")
             chunk = ""
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(0.3)
     if chunk:
         await e.reply("```\n" + chunk + "```", parse_mode="md")
 
@@ -89,7 +87,6 @@ async def code_handler(e):
 @admin_only
 async def give_handler(e):
     uid = int(e.pattern_match.group(1))
-    # Берем случайный код из списка
     code = STATIC_CODES[int(time.time()) % len(STATIC_CODES)]
     try:
         await bot.send_message(uid, f"**Оплата подтверждена.**\nКод: {code}\nСайт: {SITE_URL}")
