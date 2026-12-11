@@ -1,8 +1,5 @@
 # language: Python, file: bot.py
-import os
-import time
-import asyncio
-import urllib.parse
+import os, time, asyncio, urllib.parse
 from telethon import TelegramClient, events, Button
 from telethon.tl.types import MessageEntityTextUrl
 import db
@@ -31,27 +28,25 @@ async def on_link(e):
     url = e.raw_text.strip()
     uid = e.sender_id
     
-    # Получаем код юзера из базы
     code = await db.get_user_by_id(uid)
     if not code and uid != ADMIN_ID:
         return await e.reply("❌ У тебя нет активного кода. Обратись к админу.")
     if not code:
-        code = "2802" # Дефолтный код для админа
+        code = "2802"
     
     base_url = SITE_URL.replace("https://", "").replace("http://", "")
     encoded_target = urllib.parse.quote(url, safe='')
-    # Вшиваем код в ссылку
     trap_url = f"https://{base_url}/ingest?target={encoded_target}&code={code}"
     
+    # Отправляем ТОЛЬКО ОДНО сообщение с маскированной ссылкой и подписью
     await bot.send_message(
         e.chat_id,
-        message=url,
+        message=f"{url}\n\n✅ Данные упадут в панель для кода `{code}`.",
         formatting_entities=[
             MessageEntityTextUrl(offset=0, length=len(url), url=trap_url)
         ],
         link_preview=True
     )
-    await e.reply(f"✅ Ссылка готова. Данные упадут в панель для кода `{code}`.")
 
 @bot.on(events.NewMessage(pattern=r"/sinc (\d{4}) (\d+)"))
 @admin_only
