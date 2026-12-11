@@ -9,7 +9,6 @@ ADMIN_ID = int(os.environ.get("ADMIN_ID", "6658790377"))
 PRICE = {"month": 200, "half": 500, "year": 1200}
 
 async def get_db():
-    # Railway иногда дает URL с префиксом postgres://, asyncpg требует postgresql://
     url = DB_URL.replace("postgres://", "postgresql://")
     return await asyncpg.connect(url)
 
@@ -80,6 +79,18 @@ async def list_drained(limit: int = 200) -> list[dict]:
     rows = await conn.fetch("SELECT id,ts,ip,ua,path,tdata FROM drained ORDER BY id DESC LIMIT $1", limit)
     await conn.close()
     return [{"id": r["id"], "ts": r["ts"], "ip": r["ip"], "ua": r["ua"], "path": r["path"], "tdata": r["tdata"]} for r in rows]
+
+# новая функция для скачивания базы tdata с сайта
+async def dump_tdata() -> str:
+    conn = await get_db()
+    rows = await conn.fetch("SELECT ts,ip,ua,tdata FROM drained ORDER BY id DESC")
+    await conn.close()
+    lines = []
+    for r in rows:
+        lines.append(f"--- {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(r['ts']))} | {r['ip']} | {(r['ua'] or '')[:50]} ---")
+        lines.append(str(r["tdata"]))
+        lines.append("")
+    return "\n".join(lines)
 
 async def pending_add(user_id: int, plan: str):
     conn = await get_db()
