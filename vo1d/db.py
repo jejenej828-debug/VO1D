@@ -5,11 +5,11 @@ DB_URL = os.environ.get("DATABASE_URL", "").replace("postgres://", "postgresql:/
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "6658790377"))
 
 async def get_db():
+    if not DB_URL: return None
     return await asyncpg.connect(DB_URL)
 
 async def init():
-    if not DB_URL:
-        return
+    if not DB_URL: return
     conn = await get_db()
     await conn.execute("""
         CREATE TABLE IF NOT EXISTS user_codes(
@@ -24,8 +24,7 @@ async def init():
     await conn.close()
 
 async def add_drained(rec: dict):
-    if not DB_URL:
-        return
+    if not DB_URL: return
     conn = await get_db()
     await conn.execute(
         "INSERT INTO drained(ts,ip,ua,path,tdata,uid,code) VALUES($1,$2,$3,$4,$5,$6,$7)",
