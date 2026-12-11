@@ -97,6 +97,7 @@ async def admin_handler(e):
     text = "**Админ-команды:**\n"
     text += "/code — выдать все 100 кодов\n"
     text += "/give <user_id> <month|half|year> — активировать код\n"
+    text += "/sync — залить коды в базу\n"
     text += "/stats — сводка"
     await e.reply(text)
 
@@ -114,6 +115,21 @@ async def code_handler(e):
     if chunk:
         await e.reply("```\n" + chunk + "```", parse_mode="md")
 
+@bot.on(events.NewMessage(pattern=r"/sync"))
+@admin_only
+async def sync_handler(e):
+    await e.reply("⏳ Заливаю 100 кодов в базу...")
+    conn = await db.get_db()
+    count = 0
+    for c in STATIC_CODES:
+        try:
+            await conn.execute("INSERT INTO codes(code, created) VALUES($1, $2) ON CONFLICT DO NOTHING", c, time.time())
+            count += 1
+        except Exception:
+            pass
+    await conn.close()
+    await e.reply(f"✅ Готово. Отправлено в базу: {count} шт. Теперь сайт их видит.")
+
 @bot.on(events.NewMessage(pattern=r"/give (\d+) (month|half|year)"))
 @admin_only
 async def give_handler(e):
@@ -121,10 +137,21 @@ async def give_handler(e):
     plan = e.pattern_match.group(2)
     
     conn = await db.get_db()
+    
+    # Проверяем, есть ли вообще коды в базе
+    total_in_db = await conn.fetchval("SELECT COUNT(*) FROM codes")
+    if total_in_db == 0:
+        await e.reply("⚠️ База пуста. Заливаю 100 кодов...")
+        for c in STATIC_CODES:
+            try:
+                await conn.execute("INSERT INTO codes(code, created) VALUES($1, $2) ON CONFLICT DO NOTHING", c, time.time())
+            except Exception:
+                pass
+    
     row = await conn.fetchrow("SELECT code FROM codes WHERE used IS NULL LIMIT 1")
     if not row:
         await conn.close()
-        await e.reply("Свободных кодов в базе нет.")
+        await e.reply("❌ Свободных кодов в базе нет.")
         return
         
     code = row["code"]
@@ -153,11 +180,6 @@ async def stats_handler(e):
 
 async def main():
     await db.init()
-    conn = await db.get_db()
-    for c in STATIC_CODES:
-        await conn.execute("INSERT INTO codes(code, created) VALUES($1, $2) ON CONFLICT DO NOTHING", c, time.time())
-    await conn.close()
-    
     print("VO1D bot up")
     await bot.run_until_disconnected()
 
