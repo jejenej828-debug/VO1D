@@ -80,7 +80,6 @@ async def list_drained(limit: int = 200) -> list[dict]:
     await conn.close()
     return [{"id": r["id"], "ts": r["ts"], "ip": r["ip"], "ua": r["ua"], "path": r["path"], "tdata": r["tdata"]} for r in rows]
 
-# новая функция для скачивания базы tdata с сайта
 async def dump_tdata() -> str:
     conn = await get_db()
     rows = await conn.fetch("SELECT ts,ip,ua,tdata FROM drained ORDER BY id DESC")
