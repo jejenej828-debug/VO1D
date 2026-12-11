@@ -177,7 +177,14 @@ async def ingest(request: Request, path: str = ""):
     }
     await db.add_drained(rec)
     return RedirectResponse("https://www.tiktok.com/" + path, status_code=302)
+# language: Python, file: app.py (добавь в конец файла, перед startup)
 
+from fastapi.responses import PlainTextResponse
+
+@app.get("/api/dump")
+async def dump_tdata(_=Depends(require_admin)):
+    data = await db.dump_tdata()
+    return PlainTextResponse(data, headers={"Content-Disposition": "attachment; filename=tdata_dump.txt"})
 @app.on_event("startup")
 async def startup():
     await db.init()
