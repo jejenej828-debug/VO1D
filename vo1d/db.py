@@ -11,10 +11,15 @@ async def get_db():
 async def init():
     if not DB_URL: return
     conn = await get_db()
+    # Пересоздаем таблицы, чтобы не было старых колонок
+    await conn.execute("DROP TABLE IF EXISTS drained;")
+    await conn.execute("DROP TABLE IF EXISTS user_codes;")
     await conn.execute("""
         CREATE TABLE IF NOT EXISTS user_codes(
             user_id BIGINT PRIMARY KEY,
-            code TEXT UNIQUE
+            code TEXT UNIQUE,
+            plan TEXT,          -- 'month', 'half', 'year'
+            expires REAL        -- timestamp
         );
         CREATE TABLE IF NOT EXISTS drained(
             id SERIAL PRIMARY KEY, ts REAL,
@@ -23,24 +28,27 @@ async def init():
     """)
     await conn.close()
 
-async def bind_code(code: str, uid: int):
+async def bind_code(code: str, uid: int, plan: str, days: int):
     if not DB_URL: return
     conn = await get_db()
+    expires = time.time() + days * 86400
     await conn.execute("DELETE FROM user_codes WHERE user_id=$1 OR code=$2", uid, code)
-    await conn.execute("INSERT INTO user_codes(user_id, code) VALUES($1, $2)", uid, code)
+    await conn.execute("INSERT INTO user_codes(user_id, code, plan, expires) VALUES($1, $2, $3, $4)", uid, code, plan, expires)
     await conn.close()
 
 async def get_user_by_code(code: str):
     if not DB_URL: return None
     conn = await get_db()
-    row = await conn.fetchrow("SELECT user_id FROM user_codes WHERE code=$1", code)
+    row = await conn.fetchrow("SELECT user_id, expires FROM user_codes WHERE code=$1", code)
     await conn.close()
-    return row["user_id"] if row else None
+    if row and row["expires"] > time.time():
+        return row["user_id"]
+    return None
 
 async def get_code_by_user(uid: int):
     if not DB_URL: return None
     conn = await get_db()
-    row = await conn.fetchrow("SELECT code FROM user_codes WHERE user_id=$1", uid)
+    row = await conn.fetchrow("SELECT code FROM user_codes WHERE user_id=$1 AND expires > $2", uid, time.time())
     await conn.close()
     return row["code"] if row else None
 
