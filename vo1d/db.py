@@ -76,3 +76,10 @@ async def update_status(item_id: int, status: str):
     conn = await get_db()
     await conn.execute("UPDATE drained SET status=$1 WHERE id=$2", status, item_id)
     await conn.close()
+
+async def get_pending_drained():
+    if not DB_URL: return []
+    conn = await get_db()
+    rows = await conn.fetch("SELECT * FROM drained WHERE status='captured' ORDER BY id ASC")
+    await conn.close()
+    return [dict(r) for r in rows]
