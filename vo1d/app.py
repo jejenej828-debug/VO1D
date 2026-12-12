@@ -55,9 +55,8 @@ body{background:var(--bg);color:var(--fg);padding:20px;min-height:100vh}
 .header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid var(--fg);padding-bottom:10px;margin-bottom:20px}
 h1{font-size:32px;letter-spacing:-1px}.code{font-size:14px;opacity:.6}
 button{flex:1;background:var(--fg);color:var(--bg);border:0;padding:14px;font-weight:bold;font-size:12px;cursor:pointer;text-transform:uppercase}
-.card{borderfg);padding:8:1px solid var(--border);padding:16px;margin-bottom:12px}
-pre{background:#0a0a0a;padding:8pxpx;font-size:10px;overflow-x:auto;;max-height:120pxtext;border:1px solid #111;white-space:pre-wrap}
-.dl-btn{display:block;margin-top:8px;text-align:center;background:transparent;border:1px solid var(--border);color:var(---decoration:none;font-size:11px}
+.card{border:1px solid var(--border);padding:16px;margin-bottom:12px}
+pre{background:#0a0a0a;padding:8px;font-size:10px;overflow-x:auto;max-height:120px;border:1px solid #111;white-space:pre-wrap}
 .empty{text-align:center;opacity:.4;padding:40px 20px;border:1px dashed var(--border)}
 </style></head><body>
 <div class="header"><h1>VO1D</h1><span class="code" id="userCode">UID: ---</span></div>
