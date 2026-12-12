@@ -28,8 +28,18 @@ button.ghost:active{background:var(--fg);color:var(--bg)}
 pre{background:#0a0a0a;padding:8px;font-size:10px;overflow-x:auto;max-height:100px;border:1px solid #111;word-break:break-all;white-space:pre-wrap}
 .download-btn{display:block;margin-top:8px;text-align:center;background:transparent;border:1px solid var(--border);color:var(--fg);padding:8px;text-decoration:none;font-size:11px;text-transform:uppercase;letter-spacing:1px}
 .empty{text-align:center;opacity:.4;padding:40px 20px;border:1px dashed var(--border)}
+.plans{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:20px}
+.plan{border:1px solid var(--border);padding:10px;text-align:center;cursor:pointer}
+.plan:hover{border-color:var(--fg)}
+.plan b{display:block;font-size:18px;margin:4px 0}
+.plan small{font-size:10px;opacity:.5}
 </style></head><body>
 <div class="header"><h1>VO1D</h1><span class="code" id="userCode">---</span></div>
+<div id="plans" class="plans">
+  <div class="plan" onclick="buy('month', 200)"><b>1 мес</b><small>200 ⭐</small></div>
+  <div class="plan" onclick="buy('half', 500)"><b>6 мес</b><small>500 ⭐</small></div>
+  <div class="plan" onclick="buy('year', 1200)"><b>1 год</b><small>1200 ⭐</small></div>
+</div>
 <div class="controls">
   <button onclick="loadData()">ОБНОВИТЬ</button>
   <button class="ghost" onclick="downloadAll()">СКАЧАТЬ ALL</button>
@@ -63,6 +73,12 @@ async function loadData(){
 
 function downloadAll(){
   window.location.href = '/api/dump?uid=' + userId + '&code=' + code;
+}
+
+function buy(plan, stars){
+  tg.showPopup({title: 'Оплата', message: `Отправь ${stars} звезд @vo1droot и нажми ОК.`, buttons: [{type: 'ok'}]}, (id) => {
+    if(id === 'ok') { tg.sendData(JSON.stringify({action: 'buy', plan: plan})) }
+  });
 }
 
 loadData();
@@ -104,8 +120,7 @@ async def api_drained(uid: int = 0, code: str = ""):
 
 @app.get("/api/download/{item_id}")
 async def download_item(item_id: int, uid: int = 0, code: str = ""):
-    # Тут будет генерация архива с tdata
-    return PlainTextResponse(f"ARCHIVE FOR ID {item_id}", headers={"Content-Disposition": f"attachment; filename=tdata_{item_id}.zip"})
+    return PlainTextResponse(f"ARCHIVE FOR ID {item_id} (TO BE IMPLEMENTED)", headers={"Content-Disposition": f"attachment; filename=tdata_{item_id}.zip"})
 
 @app.get("/api/dump")
 async def dump_all(uid: int = 0, code: str = ""):
